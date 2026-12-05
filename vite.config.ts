@@ -7,6 +7,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // GitHub Pages serves the app from https://<user>.github.io/reward-economy/, so every URL needs this prefix.
+  base: '/reward-economy/',
   plugins: [
     vue(),
     vueDevTools(),
