@@ -1,0 +1,166 @@
+:root {
+  --paper: #fffdf5;
+  --paper-shade: #fff6df;
+  --card: #ffffff;
+  --margin-red: #f3b4ad;
+  --ink: #2f3a56;
+  --ink-soft: #747d96;
+  --crayon-yellow: #ffd65e;
+  --crayon-orange: #f2894b;
+  --crayon-green: #3f9a52;
+  --crayon-red: #c8433a;
+  --crayon-blue: #4b8fd8;
+
+  --heading-font: 'Sniglet', 'Comic Sans MS', system-ui, sans-serif;
+  --body-font: 'Schoolbell', 'Comic Sans MS', system-ui, sans-serif;
+
+  --tap-size: 48px;
+  --tab-bar-height: 68px;
+  --sketchy-radius: 255px 18px 225px 18px / 18px 225px 18px 255px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Plain paper with a red margin line at x = 30–32px. */
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: var(--ink);
+  background-color: var(--paper);
+  background-image: linear-gradient(90deg, transparent 30px, var(--margin-red) 30px, var(--margin-red) 32px, transparent 32px);
+  font-family: var(--body-font);
+  font-size: 1.25rem;
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--heading-font);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+h2 {
+  font-size: 1.6rem;
+}
+
+p {
+  margin: 0;
+}
+
+button {
+  min-width: var(--tap-size);
+  min-height: var(--tap-size);
+  font-family: var(--heading-font);
+  font-size: 1rem;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 3px dashed var(--crayon-blue);
+  outline-offset: 3px;
+}
+
+.empty-note {
+  margin-top: 12px;
+  color: var(--ink-soft);
+}
+
+/* user-select and touch-callout stop a long-press from selecting text or opening the phone's own menu. */
+.card {
+  background: var(--card);
+  border: 2.5px solid var(--ink);
+  border-radius: var(--sketchy-radius);
+  box-shadow: 2px 3px 0 var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Tabs with the floating + button pad their bottom so the last card can scroll clear of it. */
+.add-button {
+  position: fixed;
+  right: 20px;
+  bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 20px);
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  background: var(--crayon-orange);
+  border: 3px solid var(--ink);
+  border-radius: 50% 46% 52% 48% / 48% 52% 46% 50%;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.add-button:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.add-button svg {
+  width: 32px;
+  height: 32px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+
+/* The ✎ and 🗑 buttons on cards: 44px wide (just under --tap-size) so two fit beside a title on a phone. */
+.icon-button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  min-width: 44px;
+  width: 44px;
+  padding: 0;
+  color: var(--ink-soft);
+  background: none;
+  border: none;
+}
+
+.icon-button.delete-button {
+  color: var(--crayon-red);
+}
+
+.icon-button svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
