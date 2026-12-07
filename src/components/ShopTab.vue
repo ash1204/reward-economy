@@ -1,6 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { balance, deleteReward, newId, redeem, saveReward, store, type HistoryEntry, type Reward } from '../store'
+import { computed, ref } from 'vue'
+import {
+  balance,
+  deleteReward,
+  isUnlocked,
+  newId,
+  redeem,
+  requirementProgress,
+  saveReward,
+  store,
+  type HistoryEntry,
+  type Reward,
+} from '../store'
 import { cancelLongPress, startLongPress } from '../longPress'
 import EditDialog, { type EditValues } from './EditDialog.vue'
 
@@ -11,7 +22,7 @@ const draftIsNew = ref(true)
 
 function openNewReward() {
   draftIsNew.value = true
-  draftReward.value = { id: newId(), title: '', cost: 100, note: '' }
+  draftReward.value = { id: newId(), title: '', cost: 100, note: '', requirements: [] }
 }
 
 function openEditReward(reward: Reward) {
@@ -21,7 +32,13 @@ function openEditReward(reward: Reward) {
 
 function onSave(values: EditValues) {
   if (draftReward.value) {
-    saveReward({ ...draftReward.value, title: values.title, cost: values.amount, note: values.note })
+    saveReward({
+      ...draftReward.value,
+      title: values.title,
+      cost: values.amount,
+      note: values.note,
+      requirements: values.requirements,
+    })
   }
   draftReward.value = null
 }
@@ -31,6 +48,16 @@ function confirmDelete(reward: Reward) {
     deleteReward(reward.id)
   }
 }
+
+// One card per reward: its unlock progress, and whether the points and the tasks are both there.
+const cards = computed(() => {
+  const result = []
+  for (const reward of store.rewards) {
+    const affordable = balance.value >= reward.cost
+    result.push({ reward, progress: requirementProgress(reward), affordable, ready: affordable && isUnlocked(reward) })
+  }
+  return result
+})
 
 /** How far the balance gets towards the cost, 0–100. */
 function progressPercent(reward: Reward): number {
@@ -44,7 +71,8 @@ function confirmRedeem(reward: Reward) {
   const balanceAfter = balance.value - reward.cost
   const question =
     'Redeem "' + reward.title + '" for ' + reward.cost.toLocaleString() + ' pts?\n' +
-    'Your balance goes from ' + balance.value.toLocaleString() + ' to ' + balanceAfter.toLocaleString() + '.'
+    'Your balance goes from ' + balance.value.toLocaleString() + ' to ' + balanceAfter.toLocaleString() + '.' +
+    (reward.requirements.length > 0 ? '\nIts task counts start again from 0.' : '')
   if (!window.confirm(question)) {
     return
   }
@@ -65,10 +93,10 @@ function confirmRedeem(reward: Reward) {
 
     <ul v-else class="card-list">
       <li
-        v-for="reward in store.rewards"
+        v-for="{ reward, progress, affordable, ready } in cards"
         :key="reward.id"
         class="card reward-card"
-        :class="{ affordable: balance >= reward.cost }"
+        :class="{ affordable, ready }"
         @pointerdown="startLongPress($event, () => openEditReward(reward))"
         @pointerup="cancelLongPress"
         @pointerleave="cancelLongPress"
@@ -96,6 +124,21 @@ function confirmRedeem(reward: Reward) {
           </button>
         </div>
 
+        <div v-if="progress.length > 0" class="unlock">
+          <p class="unlock-label">To unlock, do:</p>
+          <ul class="unlock-chips">
+            <li
+              v-for="(item, index) in progress"
+              :key="index"
+              class="unlock-chip"
+              :class="{ met: item.done >= item.times }"
+            >
+              <span class="unlock-chip-title">{{ item.title }}</span>
+              <span class="unlock-chip-count">{{ item.done }}/{{ item.times }}</span>
+            </li>
+          </ul>
+        </div>
+
         <div
           class="progress"
           role="progressbar"
@@ -109,10 +152,11 @@ function confirmRedeem(reward: Reward) {
 
         <div class="reward-bottom">
           <p class="reward-status">
-            <template v-if="balance >= reward.cost">Ready to redeem!</template>
-            <template v-else>{{ (reward.cost - balance).toLocaleString() }} pts to go</template>
+            <template v-if="ready">Ready to redeem!</template>
+            <template v-else-if="!affordable">{{ (reward.cost - balance).toLocaleString() }} pts to go</template>
+            <template v-else>Do the tasks to unlock</template>
           </p>
-          <button class="redeem-button" :disabled="balance < reward.cost" @click="confirmRedeem(reward)">
+          <button class="redeem-button" :disabled="!ready" @click="confirmRedeem(reward)">
             Redeem
           </button>
         </div>
@@ -129,7 +173,13 @@ function confirmRedeem(reward: Reward) {
       v-if="draftReward"
       kind="reward"
       :is-new="draftIsNew"
-      :initial="{ title: draftReward.title, amount: draftReward.cost, repeat: 'once', note: draftReward.note }"
+      :initial="{
+        title: draftReward.title,
+        amount: draftReward.cost,
+        repeat: 'once',
+        note: draftReward.note,
+        requirements: draftReward.requirements,
+      }"
       @save="onSave"
       @close="draftReward = null"
     />
@@ -220,8 +270,55 @@ function confirmRedeem(reward: Reward) {
   color: var(--ink-soft);
 }
 
-.affordable .reward-status {
+.ready .reward-status {
   color: var(--crayon-green);
+}
+
+.unlock {
+  margin-right: 10px;
+}
+
+.unlock-label {
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.unlock-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Yellow while in progress, green once that task is done enough times. */
+.unlock-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+  padding: 2px 10px;
+  font-size: 1.05rem;
+  background: #fff1c2;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+}
+
+.unlock-chip.met {
+  background: #d3f0da;
+}
+
+.unlock-chip-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.unlock-chip-count {
+  flex-shrink: 0;
+  font-family: var(--heading-font);
+  font-size: 0.95rem;
+  font-weight: 800;
 }
 
 .redeem-button {

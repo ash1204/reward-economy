@@ -103,7 +103,19 @@ function onSave(values: EditValues) {
 }
 
 function confirmDelete(task: Task) {
-  if (window.confirm('Delete "' + task.title + '"?\nPoints you already earned from it stay in History.')) {
+  const usedBy: string[] = []
+  for (const reward of store.rewards) {
+    for (const requirement of reward.requirements) {
+      if (requirement.taskId === task.id) {
+        usedBy.push('"' + reward.title + '"')
+      }
+    }
+  }
+  let question = 'Delete "' + task.title + '"?\nPoints you already earned from it stay in History.'
+  if (usedBy.length > 0) {
+    question += '\nIt also comes off the unlock list of ' + usedBy.join(', ') + '.'
+  }
+  if (window.confirm(question)) {
     deleteTask(task.id)
   }
 }
@@ -149,7 +161,7 @@ function confirmDelete(task: Task) {
               <p class="task-title">{{ task.title }}</p>
               <p class="task-meta">
                 <span class="repeat-badge" :class="task.repeat">{{ repeatLabels[task.repeat] }}</span>
-                <span class="task-points">+{{ task.points.toLocaleString() }} pts</span>
+                <span class="task-points">{{ task.points > 0 ? '+' + task.points.toLocaleString() + ' pts' : 'Reminder' }}</span>
               </p>
             </div>
             <button class="icon-button edit-button" :aria-label="'Edit ' + task.title" @click="openEditTask(task)">
@@ -180,7 +192,7 @@ function confirmDelete(task: Task) {
       v-if="draftTask"
       kind="task"
       :is-new="draftIsNew"
-      :initial="{ title: draftTask.title, amount: draftTask.points, repeat: draftTask.repeat, note: '' }"
+      :initial="{ title: draftTask.title, amount: draftTask.points, repeat: draftTask.repeat, note: '', requirements: [] }"
       @save="onSave"
       @close="draftTask = null"
     />

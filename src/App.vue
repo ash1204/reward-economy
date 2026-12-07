@@ -67,7 +67,8 @@ const toastVisible = computed(() => {
       <Transition name="toast">
         <div v-if="toastVisible && toastEntry" class="toast">
           <p class="toast-text">
-            <strong>{{ toastEntry.points >= 0 ? '+' : '−' }}{{ Math.abs(toastEntry.points).toLocaleString() }} pts</strong>
+            <strong v-if="toastEntry.points === 0">Done!</strong>
+            <strong v-else>{{ toastEntry.points > 0 ? '+' : '−' }}{{ Math.abs(toastEntry.points).toLocaleString() }} pts</strong>
             {{ toastEntry.title }}
           </p>
           <button class="toast-undo" @click="undoFromToast">Undo</button>

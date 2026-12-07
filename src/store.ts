@@ -10,11 +10,19 @@ export interface Task {
   lastDoneOn: string | null // "YYYY-MM-DD"
 }
 
+/** A task the user must do a number of times before a reward unlocks. */
+export interface Requirement {
+  taskId: string
+  times: number
+  since: string // when the requirement was added; only completions after it count
+}
+
 export interface Reward {
   id: string
   title: string
   cost: number
   note: string // optional price or link, just for the user
+  requirements: Requirement[]
 }
 
 export interface HistoryEntry {
@@ -23,6 +31,7 @@ export interface HistoryEntry {
   title: string
   points: number // negative for a redeem
   taskId: string | null
+  rewardId: string | null // set on a redeem
   at: string
 }
 
@@ -41,6 +50,16 @@ export const repeatLabels: Record<Repeat, string> = {
 
 const STORAGE_KEY = 'reward-economy'
 
+/** Data saved before unlock tasks existed has no requirements or rewardId; fills in the defaults. */
+function addMissingFields(data: AppData) {
+  for (const reward of data.rewards) {
+    if (reward.requirements === undefined) reward.requirements = []
+  }
+  for (const entry of data.history) {
+    if (entry.rewardId === undefined) entry.rewardId = null
+  }
+}
+
 function loadData(): AppData {
   const data: AppData = { tasks: [], rewards: [], history: [] }
   const saved = localStorage.getItem(STORAGE_KEY)
@@ -52,6 +71,7 @@ function loadData(): AppData {
     if (Array.isArray(parsed.tasks)) data.tasks = parsed.tasks
     if (Array.isArray(parsed.rewards)) data.rewards = parsed.rewards
     if (Array.isArray(parsed.history)) data.history = parsed.history
+    addMissingFields(data)
   } catch {
     // Keep the unreadable text under another key so the next save doesn't wipe it.
     localStorage.setItem(STORAGE_KEY + '-unreadable', saved)
@@ -94,11 +114,14 @@ export function saveTask(task: Task) {
   }
 }
 
-/** Removes the task. Points already earned from it stay in the history. */
+/** Removes the task, and takes it off every reward's unlock list. Points already earned from it stay in the history. */
 export function deleteTask(taskId: string) {
   const index = store.tasks.findIndex((task) => task.id === taskId)
   if (index !== -1) {
     store.tasks.splice(index, 1)
+  }
+  for (const reward of store.rewards) {
+    reward.requirements = reward.requirements.filter((requirement) => requirement.taskId !== taskId)
   }
 }
 
@@ -112,6 +135,7 @@ export function completeTask(task: Task): HistoryEntry {
     title: task.title,
     points: task.points,
     taskId: task.id,
+    rewardId: null,
     at: now.toISOString(),
   }
   store.history.push(entry)
@@ -136,9 +160,55 @@ export function deleteReward(rewardId: string) {
   }
 }
 
-/** Spends the reward's cost and logs it. Returns null, and changes nothing, if the balance is too low. */
+export interface RequirementProgress {
+  title: string
+  done: number // capped at times
+  times: number
+}
+
+/**
+ * For each task the reward needs: how often it was done since the requirement was added
+ * or since the reward was last redeemed, whichever is later.
+ */
+export function requirementProgress(reward: Reward): RequirementProgress[] {
+  let lastRedeemedAt = ''
+  for (const entry of store.history) {
+    if (entry.rewardId === reward.id && entry.at > lastRedeemedAt) {
+      lastRedeemedAt = entry.at
+    }
+  }
+  const progress: RequirementProgress[] = []
+  for (const requirement of reward.requirements) {
+    const countFrom = requirement.since > lastRedeemedAt ? requirement.since : lastRedeemedAt
+    let done = 0
+    for (const entry of store.history) {
+      if (entry.kind === 'earn' && entry.taskId === requirement.taskId && entry.at > countFrom) {
+        done++
+      }
+    }
+    const task = store.tasks.find((existing) => existing.id === requirement.taskId)
+    progress.push({
+      title: task ? task.title : 'Deleted task',
+      done: Math.min(done, requirement.times),
+      times: requirement.times,
+    })
+  }
+  return progress
+}
+
+/** True when every task the reward needs has been done enough times (or it needs none). */
+export function isUnlocked(reward: Reward): boolean {
+  for (const item of requirementProgress(reward)) {
+    if (item.done < item.times) {
+      return false
+    }
+  }
+  return true
+}
+
+/** Spends the reward's cost and logs it. Returns null, and changes nothing, if the balance is too low or it is locked. */
 export function redeem(reward: Reward): HistoryEntry | null {
-  if (balance.value < reward.cost) {
+  if (balance.value < reward.cost || !isUnlocked(reward)) {
     return null
   }
   const entry: HistoryEntry = {
@@ -147,6 +217,7 @@ export function redeem(reward: Reward): HistoryEntry | null {
     title: reward.title,
     points: -reward.cost,
     taskId: null,
+    rewardId: reward.id,
     at: new Date().toISOString(),
   }
   store.history.push(entry)
@@ -201,7 +272,7 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 export function exportBackup(): string {
   const backup = {
     app: BACKUP_APP_NAME,
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     tasks: store.tasks,
     rewards: store.rewards,
@@ -243,7 +314,9 @@ export function readBackup(text: string): AppData | string {
       isRecord(task) &&
       typeof task.id === 'string' &&
       typeof task.title === 'string' &&
-      isPositiveNumber(task.points) &&
+      typeof task.points === 'number' &&
+      Number.isFinite(task.points) &&
+      task.points >= 0 &&
       typeof task.repeat === 'string' &&
       repeatNames.includes(task.repeat) &&
       (task.lastDoneOn === null || (typeof task.lastDoneOn === 'string' && DATE_PATTERN.test(task.lastDoneOn)))
@@ -253,12 +326,29 @@ export function readBackup(text: string): AppData | string {
   }
   for (let i = 0; i < rewards.length; i++) {
     const reward: unknown = rewards[i]
+    // Backups from before unlock tasks existed have no requirements list.
+    const requirements = isRecord(reward) ? reward.requirements : undefined
+    let requirementsValid = requirements === undefined || Array.isArray(requirements)
+    if (Array.isArray(requirements)) {
+      for (const requirement of requirements) {
+        if (
+          !isRecord(requirement) ||
+          typeof requirement.taskId !== 'string' ||
+          !isPositiveNumber(requirement.times) ||
+          typeof requirement.since !== 'string' ||
+          Number.isNaN(Date.parse(requirement.since))
+        ) {
+          requirementsValid = false
+        }
+      }
+    }
     const valid =
       isRecord(reward) &&
       typeof reward.id === 'string' &&
       typeof reward.title === 'string' &&
       isPositiveNumber(reward.cost) &&
-      typeof reward.note === 'string'
+      typeof reward.note === 'string' &&
+      requirementsValid
     if (!valid) {
       return 'Reward ' + (i + 1) + ' in the file is damaged.'
     }
@@ -273,13 +363,16 @@ export function readBackup(text: string): AppData | string {
       typeof entry.points === 'number' &&
       Number.isFinite(entry.points) &&
       (entry.taskId === null || typeof entry.taskId === 'string') &&
+      (entry.rewardId === undefined || entry.rewardId === null || typeof entry.rewardId === 'string') &&
       typeof entry.at === 'string' &&
       !Number.isNaN(Date.parse(entry.at))
     if (!valid) {
       return 'History entry ' + (i + 1) + ' in the file is damaged.'
     }
   }
-  return { tasks, rewards, history } as AppData
+  const data = { tasks, rewards, history } as AppData
+  addMissingFields(data)
+  return data
 }
 
 /** Replaces all the app's data with a backup's, as checked by readBackup. */

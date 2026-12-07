@@ -64,7 +64,10 @@ function timeOf(entry: HistoryEntry): string {
 }
 
 function pointsText(entry: HistoryEntry): string {
-  const sign = entry.points >= 0 ? '+' : '−'
+  if (entry.points === 0) {
+    return '✓' // a reminder task, worth no points
+  }
+  const sign = entry.points > 0 ? '+' : '−'
   return sign + Math.abs(entry.points).toLocaleString()
 }
 
@@ -75,10 +78,12 @@ function confirmUndo(entry: HistoryEntry) {
     return
   }
   const amount = Math.abs(entry.points).toLocaleString()
-  const question =
-    entry.kind === 'earn'
-      ? 'Undo "' + entry.title + '"?\nThe ' + amount + ' pts come off your balance.'
-      : 'Undo redeeming "' + entry.title + '"?\nThe ' + amount + ' pts go back to your balance.'
+  let question = 'Undo redeeming "' + entry.title + '"?\nThe ' + amount + ' pts go back to your balance.'
+  if (entry.kind === 'earn' && entry.points === 0) {
+    question = 'Undo "' + entry.title + '"?'
+  } else if (entry.kind === 'earn') {
+    question = 'Undo "' + entry.title + '"?\nThe ' + amount + ' pts come off your balance.'
+  }
   if (window.confirm(question)) {
     undoEntry(entry.id)
   }
